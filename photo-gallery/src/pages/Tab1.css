@@ -1,7 +1,6 @@
 ion-card ion-img.picture-photo {
-  width: 360px;
-  height: 360px;
-  object-fit: cover;
+  width: 40%;
+
 }
 
 .cms-text {
