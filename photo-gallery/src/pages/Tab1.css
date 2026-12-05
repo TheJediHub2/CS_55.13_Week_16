@@ -1,0 +1,9 @@
+ion-card ion-img.picture-photo {
+  width: 360px;
+  height: 360px;
+  object-fit: cover;
+}
+
+.cms-text {
+  white-space: pre-wrap;
+}
