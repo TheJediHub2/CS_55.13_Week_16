@@ -10,14 +10,21 @@ import {
   IonGrid,
   IonRow,
   IonCol,
+  IonActionSheet,
 } from '@ionic/react';
-import { camera } from 'ionicons/icons';
+import { camera, trash, close } from 'ionicons/icons';
+import { useState } from 'react';
 
+import type { UserPhoto } from '../hooks/usePhotoGallery';
 import { usePhotoGallery } from '../hooks/usePhotoGallery';
 import './Tab2.css';
 
 const Tab2: React.FC = () => {
-  const { photos, addNewToGallery } = usePhotoGallery();
+  const { photos, addNewToGallery, deletePhoto } = usePhotoGallery();
+
+  // CHANGE: Add state for the photo to delete
+  const [photoToDelete, setPhotoToDelete] = useState<UserPhoto>();
+
 
   return (
     <IonPage>
@@ -37,7 +44,10 @@ const Tab2: React.FC = () => {
           <IonRow>
             {photos.map((photo, index) => (
               <IonCol size="6" key={index}>
-                <img src={photo.webviewPath} alt={`Photo ${index + 1}`} loading="lazy" />
+                {/* CHANGE: Wrap the image in a button element and add a click event listener. */}
+                <button onClick={() => setPhotoToDelete(photo)}>
+                  <img src={photo.webviewPath} alt={`Photo ${index + 1}`} loading="lazy" />
+                </button>
               </IonCol>
             ))}
           </IonRow>
@@ -48,6 +58,33 @@ const Tab2: React.FC = () => {
             <IonIcon icon={camera}></IonIcon>
           </IonFabButton>
         </IonFab>
+
+        {/* CHANGE: Add action sheet for deleting photos */}
+        <IonActionSheet
+          isOpen={!!photoToDelete}
+          buttons={[
+            {
+              text: 'Delete',
+              role: 'destructive',
+              icon: trash,
+              handler: () => {
+                if (photoToDelete) {
+                  deletePhoto(photoToDelete);
+                  setPhotoToDelete(undefined);
+                }
+              },
+            },
+            {
+              text: 'Cancel',
+              icon: close,
+              role: 'cancel',
+              handler: () => {
+                // Nothing to do, action sheet is automatically closed
+              },
+            },
+          ]}
+          onDidDismiss={() => setPhotoToDelete(undefined)}
+        ></IonActionSheet>
       </IonContent>
     </IonPage>
   );

@@ -1,13 +1,55 @@
 import type { Photo } from '@capacitor/camera';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
-import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Preferences } from '@capacitor/preferences';
 import { isPlatform } from '@ionic/react';
 import { useState, useEffect } from 'react';
 
+function fileNameFromPath(filepath: string): string {
+  return filepath.slice(filepath.lastIndexOf('/') + 1);
+}
+
+function asImageSrc(data: string): string {
+  return data.startsWith('data:') ? data : `data:image/jpeg;base64,${data}`;
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error);
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Photo data was not a string'));
+      }
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function readAsImageSrc(filepath: string): Promise<string> {
+  const file = await Filesystem.readFile({
+    path: fileNameFromPath(filepath),
+    directory: Directory.Data,
+  });
+  if (typeof file.data !== 'string') {
+    return blobToDataUrl(file.data);
+  }
+  return asImageSrc(file.data);
+}
+
+function persistPhotos(photos: UserPhoto[]): Promise<void> {
+  return Preferences.set({
+    key: 'photos',
+    value: JSON.stringify(photos.map((photo) => ({ filepath: photo.filepath }))),
+  });
+}
+
 export function usePhotoGallery(): {
   addNewToGallery: () => Promise<void>;
+  // CHANGE: Add `deletePhoto()` to the return type
+  deletePhoto: (photo: UserPhoto) => Promise<void>;
   photos: UserPhoto[];
 } {
   const [photos, setPhotos] = useState<UserPhoto[]>([]);
@@ -19,14 +61,13 @@ export function usePhotoGallery(): {
       const { value: photoList } = await Preferences.get({ key: PHOTO_STORAGE });
       const photosInPreferences = (photoList ? JSON.parse(photoList) : []) as UserPhoto[];
 
-      // If running on the web...
-      if (!isPlatform('hybrid')) {
-        for (const photo of photosInPreferences) {
-          const file = await Filesystem.readFile({
-            path: photo.filepath,
-            directory: Directory.Data,
-          });
-          photo.webviewPath = `data:image/jpeg;base64,${file.data}`;
+      // Rebuild a displayable image from the saved file. Live reload serves the
+      // page from Vite, so Capacitor.convertFileSrc() URLs cannot be loaded.
+      for (const photo of photosInPreferences) {
+        try {
+          photo.webviewPath = await readAsImageSrc(photo.filepath);
+        } catch {
+          photo.webviewPath = undefined;
         }
       }
 
@@ -51,7 +92,7 @@ export function usePhotoGallery(): {
     const newPhotos = [savedImageFile, ...photos];
     setPhotos(newPhotos);
 
-    Preferences.set({ key: PHOTO_STORAGE, value: JSON.stringify(newPhotos) });
+    await persistPhotos(newPhotos);
   };
 
   const savePicture = async (photo: Photo, fileName: string): Promise<UserPhoto> => {
@@ -73,10 +114,10 @@ export function usePhotoGallery(): {
     });
 
     if (isPlatform('hybrid')) {
-      // Display the new image by rewriting the 'file://' path to HTTP
+      const webviewPath = typeof base64Data === 'string' ? asImageSrc(base64Data) : await blobToDataUrl(base64Data);
       return {
         filepath: savedFile.uri,
-        webviewPath: Capacitor.convertFileSrc(savedFile.uri),
+        webviewPath,
       };
     } else {
       // Use webPath to display the new image instead of base64 since it's
@@ -105,8 +146,29 @@ export function usePhotoGallery(): {
     });
   };
 
+  // CHANGE: Add `deletePhoto()` method
+  const deletePhoto = async (photo: UserPhoto) => {
+    // Remove this photo from the Photos reference data array
+    const newPhotos = photos.filter((p) => p.filepath !== photo.filepath);
+
+    // Update photos array cache by overwriting the existing photo array
+    await persistPhotos(newPhotos);
+
+    // Delete photo file from filesystem
+    const filename = fileNameFromPath(photo.filepath);
+    await Filesystem.deleteFile({
+      path: filename,
+      directory: Directory.Data,
+    });
+
+    setPhotos(newPhotos);
+  };
+
+
   return {
     addNewToGallery,
+     // CHANGE: Add `deletePhoto()` to the return statement
+    deletePhoto,
     photos,
   };
 }
